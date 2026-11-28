@@ -700,21 +700,75 @@ class PlayBox(QWidget):
         self.resize(500, 200)
         self.setFixedSize(500, 200)
         self.textLabel = QLabel("", self)
-        self.textLabel.setGeometry(10, 10, 130, 30)
+        self.textLabel.setGeometry(10, 10, 450, 30)
+        self.pause_button = QPushButton("Pause", self, clicked = self.pause)
+        self.pause_button.setGeometry(10, 50, 150, 40)
+        self.pause_button.setEnabled(True)
+        self.continue_button = QPushButton("Continue", self, clicked = self.unpause)
+        self.continue_button.setGeometry(170, 50, 150, 40)
+        self.continue_button.setEnabled(False)
+        self.reset_button = QPushButton("Restart subduration", self, clicked = self.reset_routine)
+        self.reset_button.setGeometry(330, 50, 150, 40)
+        QPushButton("Next subduration", self, clicked = self.next_subduration).setGeometry(10, 100, 150, 40)
 
 
-    def start(self, subduration: int) -> None:
-        self.remaining = (subduration / 60)
+    def pause(self):
+        self.timer.stop()
+        self.remaining_paused = self.remaining
+        self.continue_button.setEnabled(True)
+        self.pause_button.setEnabled(False)
+
+
+    def unpause(self):
+        self.timer.start()
+        self.remaining = self.remaining_paused
+        self.continue_button.setEnabled(False)
+        self.pause_button.setEnabled(True)
+
+    def reset_routine(self):
+        self._start_next_subduration()
+
+    def next_subduration(self):
+        if self.subduration_index + 1 < len(self.durations):
+            self.subduration_index += 1
+            self.textLabel.setText(f"Subduration {self.subduration_index + 1}/{len(self.durations)}: {self.remaining} of {self.durations[self.subduration_index]} seconds remaining")
+            self.timer.start()
+        else:
+            QMessageBox.information(self, "Routine finished", "Your Routine including all subdurations have been finished.")
+
+
+    def start(self, durations: list) -> None:
+        self.durations = []
+        self.subduration_index = 0
+        self.remaining = 0
         self.timer = QTimer(self)
+        self.timer.setInterval(1000)
         self.timer.timeout.connect(self.updateLabel)
-        self.timer.start((subduration / 60) / 1000)
+        self.timer.stop()
+        self.durations = [int(duration) * 60 for duration in durations]
+        self.subduration_index = 0
+        self._start_next_subduration()
+
+    def _start_next_subduration(self) -> None:
+        while self.subduration_index < len(self.durations):
+            self.remaining = self.durations[self.subduration_index]
+            if self.remaining > 0:
+                self.textLabel.setText(f"Subduration {self.subduration_index + 1}/{len(self.durations)}: {self.remaining} of {self.durations[self.subduration_index]} seconds remaining")
+                self.timer.start()
+                return
+            self.subduration_index += 1
+        self.timer.stop()
+        self.textLabel.setText("Routine complete")
+        return True
 
     def updateLabel(self):
         self.remaining -= 1
-        self.textLabel.setText(str(f"Time remaining: {self.remaining} seconds"))
-        if self.remaining 
-
-        
+        if self.remaining <= 0:
+            self.subduration_index += 1
+            QMessageBox.information(self, "Finished subduration", f"The subduration number {self.subduration_index} was finished. Starting next one...")
+            self._start_next_subduration()
+        else:
+            self.textLabel.setText(f"Subduration {self.subduration_index + 1}/{len(self.durations)}: {self.remaining} of {self.durations[self.subduration_index]} seconds remaining")
 
 
 
@@ -763,47 +817,56 @@ class Tracker(QWidget):
         self.weekViewer = QTableWidget(1, 1, self)
         self.weekViewer.setGeometry(10, 180, 485, 200)
         self.weekViewer.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.weekViewer.setColumnCount(4)
+        self.weekViewer.setColumnCount(5)
         self.weekViewer.setRowCount(1000)
         self.weekViewer.setColumnWidth(0, 100)
         self.weekViewer.setColumnWidth(1, 75)
-        self.weekViewer.setColumnWidth(2, 100)
-        self.weekViewer.setColumnWidth(3, 155)
+        self.weekViewer.setColumnWidth(2, 75)
+        self.weekViewer.setColumnWidth(3, 100)
+        self.weekViewer.setColumnWidth(4, 75)
         self.weekViewer.setItem(0, 0, QTableWidgetItem("Routine"))
         self.weekViewer.setItem(0, 1, QTableWidgetItem("Time"))
         self.weekViewer.setItem(0, 2, QTableWidgetItem("Duration"))
         self.weekViewer.setItem(0, 3, QTableWidgetItem("Subdurations"))
+        self.weekViewer.setItem(0, 4, QTableWidgetItem("Completed"))
         self.weekViewer.setItem(1, 0, QTableWidgetItem("Select a day"))
         self.weekViewer.itemSelectionChanged.connect(self.selected)
     
 
 
     def viewMonday(self):
-        routine.table.display(1, self.weekViewer)
+        if not routine.table.display(1, self.weekViewer):
+            QMessageBox.critical(self, "Error", "Couldn't display routines. Check terminal output for more information, please report the error message to the issues tab in my github repository (https://github.com/alessioiskuhl/Routine-Tracker/issues)")
         self.selectedDay = "monday"
 
     def viewTuesday(self):
-        routine.table.display(2, self.weekViewer)
+        if not routine.table.display(2, self.weekViewer):
+            QMessageBox.critical(self, "Error", "Couldn't display routines. Check terminal output for more information, please report the error message to the issues tab in my github repository (https://github.com/alessioiskuhl/Routine-Tracker/issues)")
         self.selectedDay = "tuesday"
 
     def viewWednesday(self):
-        routine.table.display(3, self.weekViewer)
+        if not routine.table.display(3, self.weekViewer):
+            QMessageBox.critical(self, "Error", "Couldn't display routines. Check terminal output for more information, please report the error message to the issues tab in my github repository (https://github.com/alessioiskuhl/Routine-Tracker/issues)")
         self.selectedDay = "wednesday"
 
     def viewThursday(self):
-        routine.table.display(4, self.weekViewer)
+        if not routine.table.display(4, self.weekViewer):
+            QMessageBox.critical(self, "Error", "Couldn't display routines. Check terminal output for more information, please report the error message to the issues tab in my github repository (https://github.com/alessioiskuhl/Routine-Tracker/issues)")
         self.selectedDay = "thursday"
 
     def viewFriday(self):
-        routine.table.display(5, self.weekViewer)
+        if not routine.table.display(5, self.weekViewer):
+            QMessageBox.critical(self, "Error", "Couldn't display routines. Check terminal output for more information, please report the error message to the issues tab in my github repository (https://github.com/alessioiskuhl/Routine-Tracker/issues)")
         self.selectedDay = "friday"
 
     def viewSaturday(self):
-        routine.table.display(6, self.weekViewer)
+        if not routine.table.display(6, self.weekViewer):
+            QMessageBox.critical(self, "Error", "Couldn't display routines. Check terminal output for more information, please report the error message to the issues tab in my github repository (https://github.com/alessioiskuhl/Routine-Tracker/issues)")
         self.selectedDay = "saturday"
 
     def viewSunday(self):
-        routine.table.display(7, self.weekViewer)
+        if not routine.table.display(7, self.weekViewer):
+            QMessageBox.critical(self, "Error", "Couldn't display routines. Check terminal output for more information, please report the error message to the issues tab in my github repository (https://github.com/alessioiskuhl/Routine-Tracker/issues)")
         self.selectedDay = "sunday"
 
     def displayStatistics(self):
@@ -845,31 +908,34 @@ class Tracker(QWidget):
         routine_name = self.weekViewer.item(self.selected_row, 0).text()
         PlayQuestion = QMessageBox.question(self, "Play routine", f"Are you sure you want to start the timer for the routine {self.weekViewer.item(self.selected_row, 0).text()}")
         if PlayQuestion == 16384:
-            print("Yes clicked")
-            self.PlayBox = PlayBox()
-            self.PlayBox.setWindowTitle(f"Playing routine {routine_name}")
-            self.PlayBox.show()
-            print("showing box")
             for routine in routines:
-                print("checking routine")
                 if routine["name"] == routine_name:
-                    print("found correct routine")
-                    if routine.get("duration") not in ("None", None):
-                        print("it has a duration")
-                        if routine.get("subdurations") not in ("None", None, [], ""):
-                            print("it has a subduration")
-                            subdurations = routine["subdurations"]
-                            if isinstance(subdurations, str):
-                                print("subdurations was a string")
-                                subdurations = list(map(int, subdurations.split(',')))
-                            for subduration in subdurations:
-                                print("first subbduration")
-                                self.PlayBox.start(subduration)
-        
+                    subdurations = routine.get("subdurations")
+                    if isinstance(subdurations, str):
+                        subdurations = ([] if subdurations.strip() in ("", "None") else [value.strip() for value in subdurations.split(",") if value.strip()])
+                    if not subdurations:
+                        duration = routine.get("duration")
+                        if duration in ("None", None, ""):
+                            QMessageBox.critical(self, "No duration", f"The routine {routine_name} has no duration to play.")
+                            return None
+                        subdurations = [duration]
+                    try:
+                        durations = [int(value) for value in subdurations]
+                    except (TypeError, ValueError):
+                        QMessageBox.critical(self, "Invalid duration", f"The routine {routine_name} has an invalid duration or subduration.")
+                        return None
+                    self.PlayBox = PlayBox()
+                    self.PlayBox.setWindowTitle(f"Playing routine {routine_name}")
+                    self.PlayBox.show()
+                    self.PlayBox.start(durations)
+                        #data[f"progress{str(dt)[0:10]}"] = "completed"
+                        #with path.open("w", encoding = "utf-8") as file:
+                            
+                    return None
+            QMessageBox.critical(self, "Routine not found", f"The routine {routine_name} could not be found in {self.selectedDay}'s routines.")
         else:
             return None
             
-    
 
 app = QApplication([])
 window = Tracker()

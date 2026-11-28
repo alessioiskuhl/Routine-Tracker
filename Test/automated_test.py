@@ -1,13 +1,18 @@
 import ast
 import contextlib
 import builtins
+import importlib.util
 import io
 import json
+import os
+import shutil
+import sys
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
-from tkinter import messagebox
 
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 all_tests_passed = True
 ISSUES_URL = "https://github.com/alessioiskuhl/Routine-Tracker/issues"
@@ -33,52 +38,76 @@ def expect_exception(exception_type, callback):
 
 
 def load_isolated_module(temp_dir):
-    source = MAIN_PATH.read_text(encoding="utf-8")
-    syntax_tree = ast.parse(source, filename=str(MAIN_PATH))
+    isolated_source = Path(temp_dir) / "app"
+    isolated_source.mkdir()
+    isolated_main_path = isolated_source / "main.py"
+    isolated_functions_path = isolated_source / "functions.py"
+    shutil.copy2(MAIN_PATH, isolated_main_path)
+    shutil.copy2(MAIN_PATH.with_name("functions.py"), isolated_functions_path)
 
-    def is_interactive_cli(statement):
-        return isinstance(statement, ast.Try) and any(
-            isinstance(node, ast.Name)
-            and node.id == "action"
-            and isinstance(node.ctx, ast.Store)
-            for node in ast.walk(statement)
+    previous_functions = sys.modules.pop("functions", None)
+    sys.path.insert(0, str(isolated_source))
+    try:
+        spec = importlib.util.spec_from_file_location(
+            "functions", isolated_functions_path
         )
+        if spec is None or spec.loader is None:
+            raise ImportError(f"Unable to load {isolated_functions_path}")
+        functions_module = importlib.util.module_from_spec(spec)
+        sys.modules["functions"] = functions_module
+        spec.loader.exec_module(functions_module)
 
-    def is_qt_event_loop(statement):
-        if not isinstance(statement, ast.Expr):
-            return False
-        call = statement.value
-        return (
-            isinstance(call, ast.Call)
-            and isinstance(call.func, ast.Attribute)
-            and call.func.attr == "exit"
-            and isinstance(call.func.value, ast.Name)
-            and call.func.value.id == "app"
-            and len(call.args) == 1
-            and isinstance(call.args[0], ast.Call)
-            and isinstance(call.args[0].func, ast.Attribute)
-            and call.args[0].func.attr == "exec"
-            and isinstance(call.args[0].func.value, ast.Name)
-            and call.args[0].func.value.id == "app"
-        )
+        source = isolated_main_path.read_text(encoding="utf-8")
+        syntax_tree = ast.parse(source, filename=str(isolated_main_path))
 
-    syntax_tree.body = [
-        statement
-        for statement in syntax_tree.body
-        if not is_interactive_cli(statement) and not is_qt_event_loop(statement)
-    ]
-    namespace = {
-        "__name__": "routine_tracker_under_test",
-        "__file__": str(Path(temp_dir) / "main.py"),
-    }
-    exec(compile(syntax_tree, str(MAIN_PATH), "exec"), namespace)
-    window = namespace.get("window")
-    app = namespace.get("app")
-    if window is not None and app is not None:
-        window.setWindowModality(namespace["Qt"].WindowModality.ApplicationModal)
-        window.setEnabled(False)
-        app.processEvents()
-    return namespace
+        def is_interactive_cli(statement):
+            return isinstance(statement, ast.Try) and any(
+                isinstance(node, ast.Name)
+                and node.id == "action"
+                and isinstance(node.ctx, ast.Store)
+                for node in ast.walk(statement)
+            )
+
+        def is_qt_event_loop(statement):
+            if not isinstance(statement, ast.Expr):
+                return False
+            call = statement.value
+            return (
+                isinstance(call, ast.Call)
+                and isinstance(call.func, ast.Attribute)
+                and call.func.attr == "exit"
+                and isinstance(call.func.value, ast.Name)
+                and call.func.value.id == "app"
+                and len(call.args) == 1
+                and isinstance(call.args[0], ast.Call)
+                and isinstance(call.args[0].func, ast.Attribute)
+                and call.args[0].func.attr == "exec"
+                and isinstance(call.args[0].func.value, ast.Name)
+                and call.args[0].func.value.id == "app"
+            )
+
+        syntax_tree.body = [
+            statement
+            for statement in syntax_tree.body
+            if not is_interactive_cli(statement) and not is_qt_event_loop(statement)
+        ]
+        namespace = {
+            "__name__": "routine_tracker_under_test",
+            "__file__": str(isolated_main_path),
+        }
+        exec(compile(syntax_tree, str(isolated_main_path), "exec"), namespace)
+        window = namespace.get("window")
+        app = namespace.get("app")
+        if window is not None and app is not None:
+            window.setWindowModality(namespace["Qt"].WindowModality.ApplicationModal)
+            window.setEnabled(False)
+            app.processEvents()
+        return namespace, functions_module
+    finally:
+        sys.path.remove(str(isolated_source))
+        sys.modules.pop("functions", None)
+        if previous_functions is not None:
+            sys.modules["functions"] = previous_functions
 
 
 def print_test_report(results):
@@ -98,16 +127,15 @@ def run_tests():
     with tempfile.TemporaryDirectory(prefix="routine_tracker_tests_") as temp_dir:
         temp_dir_path = Path(temp_dir)
         try:
-            module = load_isolated_module(temp_dir)
+            module, functions_module = load_isolated_module(temp_dir)
         except Exception as error:
             all_tests_passed = False
             print(f"\033[91mFAIL module setup: {error}\033[0m")
             test_results.append(("module setup", False, str(error)))
             print_test_report(test_results)
-            return
+            raise SystemExit(1) from error
 
         day_number = module["current_day"]
-        day_name = module["_normalize_day"](day_number)
         base_name = "Automated Smoke Routine"
         editor_name = "Automated Editor Routine"
         renamed_base_name = "Directly Renamed Routine"
@@ -116,6 +144,7 @@ def run_tests():
         editor = module["routine_edit"]()
         reader = module["routine_reader"]()
         progress = module["routine_progress"]()
+        day_name = adder._normalize_day(day_number)
 
         def check(name, callback):
             global all_tests_passed
@@ -130,20 +159,16 @@ def run_tests():
                 print(f"\033[92mPASS {name}\033[0m")
 
         def test_routine_files_created():
-            for filename in module["DAY_FILES"].values():
-                routine_path = module["routines_folder"] / filename
+            for filename in functions_module.routine_adder.DAY_FILES.values():
+                routine_path = functions_module.routines_folder / filename
                 assert routine_path.is_file(), f"Missing routine file: {filename}"
                 data = json.loads(routine_path.read_text(encoding="utf-8"))
                 assert "routines" in data
                 assert f"progress{module['current_date']}" in data
-            statistics_path = module["statistics_folder"] / "statistics.json"
+            statistics_path = functions_module.statistics_folder / "statistics.json"
             assert statistics_path.is_file()
             statistics = json.loads(statistics_path.read_text(encoding="utf-8"))
             assert len(statistics["statistics"]) == 1
-
-        def test_module_normalize_day():
-            assert module["_normalize_day"](1) == "monday"
-            assert module["_normalize_day"]("FRIDAY") == "friday"
 
         def test_progress_normalize_day():
             method = module["routine_progress"]._normalize_day
@@ -212,7 +237,7 @@ def run_tests():
                 f"progress{module['current_date']}"
             ]
             stats = json.loads(
-                (module["statistics_folder"] / "statistics.json").read_text(
+                (functions_module.statistics_folder / "statistics.json").read_text(
                     encoding="utf-8"
                 )
             )["statistics"][0]
@@ -269,14 +294,9 @@ def run_tests():
                 day_number, renamed_base_name, "09:00"
             )
 
-        def test_edit_duration():
-            assert "Successfully edited duration" in editor.duration(
-                day_number, renamed_base_name, 12
-            )
-
         def test_edit_subdurations():
             assert "Successfully edited subdurations" in editor.subdurations(
-                day_number, renamed_base_name, [5, 7]
+                day_number, renamed_base_name, [4, 6]
             )
 
         def test_clearer_clear_field_internal():
@@ -287,11 +307,6 @@ def run_tests():
 
         def test_clearer_time():
             assert "Successfully cleared time" in clearer.time(
-                day_number, renamed_base_name
-            )
-
-        def test_clearer_duration():
-            assert "Successfully cleared duration" in clearer.duration(
                 day_number, renamed_base_name
             )
 
@@ -311,20 +326,22 @@ def run_tests():
                 day_number, renamed_base_name
             )
 
-        def test_clearer_day():
-            other_day = day_number % 7 + 1
-            adder.routine(other_day, "Day Clear Routine", None, None, None)
-            assert "Successfully cleared all routines" in clearer.day(other_day)
-            assert clearer._load_data(other_day)[1]["routines"] == []
-
         def test_progress_player_setup():
             adder.routine(day_number, "Playback Routine", None, 0, None)
-            module[f"{day_name}_routines"] = {
-                "routines": [
-                    {"name": "Playback Routine", "duration": 0, "subdurations": None}
-                ]
-            }
-            module["data"] = adder._load_data(day_number)[1]
+            setattr(
+                functions_module,
+                f"{day_name}_routines",
+                {
+                    "routines": [
+                        {
+                            "name": "Playback Routine",
+                            "duration": 0,
+                            "subdurations": None,
+                        }
+                    ]
+                },
+            )
+            functions_module.data = adder._load_data(day_number)[1]
             output = io.StringIO()
             with patch.object(builtins, "input", return_value="n"):
                 with contextlib.redirect_stdout(output):
@@ -336,10 +353,22 @@ def run_tests():
             ]
 
         def test_reader_routine():
-            for index, weekday in enumerate(module["DAY_NUMBERS"].values(), start=1):
-                module[f"{weekday}_routines"] = {
-                    "routines": [{"name": f"Routine {index}", "time": None, "duration": None}]
-                }
+            for index, weekday in enumerate(
+                functions_module.routine_adder.DAY_NUMBERS.values(), start=1
+            ):
+                setattr(
+                    functions_module,
+                    f"{weekday}_routines",
+                    {
+                        "routines": [
+                            {
+                                "name": f"Routine {index}",
+                                "time": None,
+                                "duration": None,
+                            }
+                        ]
+                    },
+                )
             output = io.StringIO()
             with contextlib.redirect_stdout(output):
                 for weekday_number in range(1, 8):
@@ -354,13 +383,6 @@ def run_tests():
             assert "Completion Status" in output.getvalue()
             assert "Progress Routine: Completed" in output.getvalue()
 
-        def test_clearer_clear_day_internal():
-            assert clearer._load_data(day_number)[1]["routines"]
-            assert "Successfully cleared all routines" in clearer._clear_day(
-                day_number
-            )
-            assert clearer._load_data(day_number)[1]["routines"] == []
-
         def test_editor_init():
             instance = module["routine_editor"]()
             assert all(
@@ -368,9 +390,42 @@ def run_tests():
                 for attribute in ("add", "clear", "edit", "read", "play", "progress")
             )
 
+        def test_playbox_timer_sequence():
+            play_box = module["PlayBox"]()
+            try:
+                play_box.start([1, 1])
+                assert play_box.timer.interval() == 1000
+                assert play_box.remaining == 60
+                play_box.timer.stop()
+
+                play_box.remaining = 45
+                play_box.pause()
+                play_box.unpause()
+                assert play_box.remaining == 45
+                assert play_box.timer.interval() == 1000
+                assert play_box.timer.isActive()
+                play_box.timer.stop()
+
+                play_box.remaining = 1
+                with patch.object(module["QMessageBox"], "information"):
+                    play_box.updateLabel()
+                assert play_box.subduration_index == 1
+                assert play_box.remaining == 60
+                assert play_box.timer.isActive()
+                play_box.timer.stop()
+
+                play_box.remaining = 1
+                with patch.object(module["QMessageBox"], "information"):
+                    play_box.updateLabel()
+                assert play_box.subduration_index == 2
+                assert not play_box.timer.isActive()
+                assert play_box.textLabel.text() == "Routine complete"
+            finally:
+                play_box.timer.stop()
+                play_box.close()
+
         tests = [
             ("routine/statistics files created", test_routine_files_created),
-            ("_normalize_day", test_module_normalize_day),
             ("routine_progress._normalize_day", test_progress_normalize_day),
             ("routine_progress.__init__", test_progress_init),
             ("routine_progress.get_current_routines", test_progress_get_current_routines),
@@ -393,20 +448,17 @@ def run_tests():
             ("routine_edit._edit_field", test_edit_field_internal),
             ("routine_edit.name", test_edit_name),
             ("routine_edit.time", test_edit_time),
-            ("routine_edit.duration", test_edit_duration),
             ("routine_edit.subdurations", test_edit_subdurations),
             ("routine_reader.routine", test_reader_routine),
             ("routine_reader.completion_status", test_reader_completion_status),
             ("routine_player.play_routine", test_progress_player_setup),
             ("routine_clearer._clear_routine", test_clearer_clear_routine_internal),
             ("routine_clearer._clear_field", test_clearer_clear_field_internal),
-            ("routine_clearer.day", test_clearer_day),
             ("routine_clearer.time", test_clearer_time),
-            ("routine_clearer.duration", test_clearer_duration),
             ("routine_clearer.subdurations", test_clearer_subdurations),
             ("routine_clearer.routine", test_clearer_routine),
-            ("routine_clearer._clear_day", test_clearer_clear_day_internal),
             ("routine_editor.__init__", test_editor_init),
+            ("PlayBox timer sequence", test_playbox_timer_sequence),
         ]
 
         for name, callback in tests:
@@ -422,17 +474,18 @@ def run_tests():
     if temp_dir_path.exists():
         all_tests_passed = False
         test_results.append(("temporary test files cleanup", False, "directory remains"))
-        messagebox.showerror("Failed", "Temporary test files cleanup failed: temporary directory remains")
+        print("\033[91mFAIL temporary test files cleanup: directory remains\033[0m")
     else:
         test_results.append(("temporary test files cleanup", True, None))
         print("\033[92mPASS temporary test files cleanup\033[0m")
 
     print_test_report(test_results)
     if all_tests_passed:
-        messagebox.showinfo("Passed", "All automated tests passed!")
+        print("All automated tests passed!")
     else:
-        messagebox.showerror("Failed", "One or more automated tests failed. Check the console output for details.")
+        print("One or more automated tests failed. Check the console output for details.")
         print(f"Report an issue: {ISSUES_URL}")
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

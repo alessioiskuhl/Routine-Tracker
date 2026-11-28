@@ -711,7 +711,7 @@ class routine_reader:
                 return "No routine today!"
 
     def completion_status(self):
-        day_name = _normalize_day(current_day)
+        day_name = routine_progress._normalize_day(current_day)
         path = routines_folder / f"{day_name}_routines.json"
         with path.open(encoding="utf-8") as file:
             data = json.load(file)
@@ -832,21 +832,30 @@ class table_display:
     def display(self, day, tableObject: QTableWidget):
         path, data = self._load_data(self._normalize_day(day))
         
-
-        if data["routines"]:
-            i = 1
-            for routine in data["routines"]:
-                tableObject.setItem(i, 0, QTableWidgetItem(routine["name"]))
-                tableObject.setItem(i, 1, QTableWidgetItem(routine["time"]))
-                tableObject.setItem(i, 2, QTableWidgetItem(str(routine["duration"]) + " min"))
-                tableObject.setItem(i, 3, QTableWidgetItem(str(routine["subdurations"])))
-                i += 1
-        else:
-            for i in range(1, 999):
-                tableObject.setItem(i, 0, QTableWidgetItem(""))
-                tableObject.setItem(i, 1, QTableWidgetItem(""))
-                tableObject.setItem(i, 2, QTableWidgetItem(""))
-                tableObject.setItem(i, 3, QTableWidgetItem(""))
+        try:
+            if data["routines"]:
+                i = 1
+                for routine in data["routines"]:
+                    tableObject.setItem(i, 0, QTableWidgetItem(routine["name"]))
+                    tableObject.setItem(i, 1, QTableWidgetItem(routine["time"]))
+                    tableObject.setItem(i, 2, QTableWidgetItem(str(routine["duration"]) + " min"))
+                    tableObject.setItem(i, 3, QTableWidgetItem(str(routine["subdurations"])))
+                    if data[f"progress{str(dt)[0:10]}"] == []:
+                        tableObject.setItem(i, 4, QTableWidgetItem(str("No")))
+                    else:
+                        tableObject.setItem(i, 4, QTableWidgetItem(str("Yes")))
+                    i += 1
+            else:
+                for i in range(1, 999):
+                    tableObject.setItem(i, 0, QTableWidgetItem(""))
+                    tableObject.setItem(i, 1, QTableWidgetItem(""))
+                    tableObject.setItem(i, 2, QTableWidgetItem(""))
+                    tableObject.setItem(i, 3, QTableWidgetItem(""))
+                    tableObject.setItem(i, 4, QTableWidgetItem(""))
+            return True
+        except KeyError as e:
+            print(e)
+            return None
 
 
 
