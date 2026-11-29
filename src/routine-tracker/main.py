@@ -2,25 +2,13 @@
 
 """For anyone reading this, don't keep reading (90% chance of an eye infection). Thank you!"""
 
-from functions import routine_player, routine_reader, routine_edit, routine_clearer, routine_adder, routine_progress, table_display
+from functions import routine_edit, routine_clearer, routine_adder, routine_progress, table_display
 from datetime import datetime, timedelta
-import time
 from pathlib import Path
 import json
 from PyQt6.QtWidgets import QApplication, QPushButton, QWidget, QLabel, QLineEdit, QComboBox, QTimeEdit, QCheckBox, QSpinBox, QMessageBox, QTableWidget, QAbstractItemView, QTableWidgetItem
 from PyQt6.QtCore import Qt, QTime, QTimer
 from PyQt6.QtGui import QIcon
-class Bcolor:
-    """Defining colors for text"""
-    HEADER = '\033[95m'
-    OKBLUE = '\033[94m'
-    OKCYAN = '\033[96m'
-    OKGREEN = '\033[92m'
-    WARNING = '\033[93m'
-    FAIL = '\033[91m'
-    ENDC = '\033[0m'
-    BOLD = '\033[1m'
-    UNDERLINE = '\033[4m'
 
 dt = datetime.now()
 current_day = dt.isoweekday()
@@ -36,8 +24,6 @@ class routine_editor:
         self.add = routine_adder()
         self.clear = routine_clearer()
         self.edit = routine_edit()
-        self.read = routine_reader()
-        self.play = routine_player()
         self.progress = routine_progress()
         self.table = table_display()
 routine = routine_editor()
@@ -100,7 +86,7 @@ class AddRoutineWindow(QWidget):
         try:
             subdur = list(map(int, self.subdurationEnter.text().split(','))) if self.subdurationNeeded.isChecked() else None
         except ValueError:
-            QMessageBox.critical(self, "Error", "Please only enter numbers as subdurations. Don't do something like \"2 min, 4 min, 3 min\" as the tracker already expects the numbers to be in minutes.")
+            QMessageBox.critical(self, "Error", "Please only enter whole numbers as subdurations. Don't do something like \"2 min, 4 min, 3 min\" as the tracker already expects the numbers to be in minutes.")
             return None
         if day == "Select day to add to...":
             QMessageBox.critical(self, "Error", "Please choose a day to add the routine to.")
@@ -108,13 +94,16 @@ class AddRoutineWindow(QWidget):
         elif not name:
             QMessageBox.critical(self, "Error", "Please enter a name for your routine")
             return None
-        else:                 
-            try:
-                routine.add.routine(day, name, time, dur, subdur)
-                QMessageBox.information(self, "Succesfully created", f"The routine {name} was succesfully added to {day}" if time == None else f"The routine {name} was succesfully added to {day} at {time}")
-                self.close()
-            except Exception as e:
-                QMessageBox.critical(self, "Error", f"The following error occured: {e}")
+        if subdur:
+            if sum(subdur) != dur:
+                QMessageBox.critical(self, "Error", "All subdurations must add up to your duration")
+                return None
+        try:
+            routine.add.routine(day, name, time, dur, subdur)
+            QMessageBox.information(self, "Succesfully created", f"The routine {name} was succesfully added to {day}" if time == None else f"The routine {name} was succesfully added to {day} at {time}")
+            self.close()
+        except Exception as e:
+            QMessageBox.critical(self, "Error", f"The following error occured: {e}")
                 
         
     def cancelPressed(self):
@@ -697,8 +686,8 @@ class PlayBox(QWidget):
     def __init__(self):
         super().__init__()
         self.setWindowIcon(QIcon(str(icon_path)))
-        self.resize(500, 200)
-        self.setFixedSize(500, 200)
+        self.resize(500, 150)
+        self.setFixedSize(500, 150)
         self.textLabel = QLabel("", self)
         self.textLabel.setGeometry(10, 10, 450, 30)
         self.pause_button = QPushButton("Pause", self, clicked = self.pause)
@@ -710,6 +699,10 @@ class PlayBox(QWidget):
         self.reset_button = QPushButton("Restart subduration", self, clicked = self.reset_routine)
         self.reset_button.setGeometry(330, 50, 150, 40)
         QPushButton("Next subduration", self, clicked = self.next_subduration).setGeometry(10, 100, 150, 40)
+        self.cancelButton = QPushButton("Cancel", self, clicked = self.close)
+        self.cancelButton.setGeometry(170, 100, 310, 40)
+        self.cancelButton.setStyleSheet("color: red;")
+
 
 
     def pause(self):
@@ -727,17 +720,30 @@ class PlayBox(QWidget):
 
     def reset_routine(self):
         self._start_next_subduration()
+        self.continue_button.setEnabled(False)
+        self.pause_button.setEnabled(True)
+
 
     def next_subduration(self):
         if self.subduration_index + 1 < len(self.durations):
             self.subduration_index += 1
             self.textLabel.setText(f"Subduration {self.subduration_index + 1}/{len(self.durations)}: {self.remaining} of {self.durations[self.subduration_index]} seconds remaining")
-            self.timer.start()
+            self._start_next_subduration()
+            self.continue_button.setEnabled(False)
+            self.pause_button.setEnabled(True)
         else:
+            self.timer.stop()
             QMessageBox.information(self, "Routine finished", "Your Routine including all subdurations have been finished.")
+            try:
+                routine.progress.complete(self.routine_name, self.selectedDay)
+            except ValueError as e:
+                QMessageBox.critical(self, "Error", f"The folowing Error occured: {e}")
+            self.close()
 
 
-    def start(self, durations: list) -> None:
+    def start(self, durations: list, routine_name, selectedDay) -> None:
+        self.routine_name = routine_name
+        self.selectedDay = selectedDay
         self.durations = []
         self.subduration_index = 0
         self.remaining = 0
@@ -758,8 +764,12 @@ class PlayBox(QWidget):
                 return
             self.subduration_index += 1
         self.timer.stop()
-        self.textLabel.setText("Routine complete")
-        return True
+        QMessageBox.information(self, "Routine finished", "Your Routine including all subdurations have been finished.")
+        try:
+            routine.progress.complete(self.routine_name, self.selectedDay)
+        except ValueError as e:
+            QMessageBox.critical(self, "Error", f"The folowing Error occured: {e}")
+        self.close()
 
     def updateLabel(self):
         self.remaining -= 1
@@ -899,40 +909,41 @@ class Tracker(QWidget):
         routines_folder = Path(__file__).resolve().parent / "Routines"
         try:
             path = routines_folder / f"{self.selectedDay}_routines.json"
-        except AttributeError as e:
+        except AttributeError:
             QMessageBox.critical(self, "Select a day", "Select a day to play a routine from.")
             return None
         with path.open(encoding="utf-8") as file:
             data = json.load(file)
         routines = data["routines"]
-        routine_name = self.weekViewer.item(self.selected_row, 0).text()
+        self.routine_name = self.weekViewer.item(self.selected_row, 0).text()
         PlayQuestion = QMessageBox.question(self, "Play routine", f"Are you sure you want to start the timer for the routine {self.weekViewer.item(self.selected_row, 0).text()}")
         if PlayQuestion == 16384:
             for routine in routines:
-                if routine["name"] == routine_name:
+                if routine["name"] == self.routine_name:
                     subdurations = routine.get("subdurations")
                     if isinstance(subdurations, str):
                         subdurations = ([] if subdurations.strip() in ("", "None") else [value.strip() for value in subdurations.split(",") if value.strip()])
                     if not subdurations:
                         duration = routine.get("duration")
                         if duration in ("None", None, ""):
-                            QMessageBox.critical(self, "No duration", f"The routine {routine_name} has no duration to play.")
+                            QMessageBox.critical(self, "No duration", f"The routine {self.routine_name} has no duration to play.")
                             return None
                         subdurations = [duration]
                     try:
                         durations = [int(value) for value in subdurations]
                     except (TypeError, ValueError):
-                        QMessageBox.critical(self, "Invalid duration", f"The routine {routine_name} has an invalid duration or subduration.")
+                        QMessageBox.critical(self, "Invalid duration", f"The routine {self.routine_name} has an invalid duration or subduration.")
                         return None
-                    self.PlayBox = PlayBox()
-                    self.PlayBox.setWindowTitle(f"Playing routine {routine_name}")
-                    self.PlayBox.show()
-                    self.PlayBox.start(durations)
-                        #data[f"progress{str(dt)[0:10]}"] = "completed"
-                        #with path.open("w", encoding = "utf-8") as file:
-                            
-                    return None
-            QMessageBox.critical(self, "Routine not found", f"The routine {routine_name} could not be found in {self.selectedDay}'s routines.")
+                    if f"completed {self.routine_name}" not in data[f"progress{str(dt)[0:10]}"]:
+                        self.PlayBox = PlayBox()
+                        self.PlayBox.setWindowTitle(f"Playing routine {self.routine_name}")
+                        self.PlayBox.show()
+                        self.PlayBox.start(durations, self.routine_name, self.selectedDay)
+                        return None
+                    else:
+                        QMessageBox.information(self, "Already finished", f"You have already finished the routine {self.routine_name}")
+                        return None
+            QMessageBox.critical(self, "Routine not found", f"The routine {self.routine_name} could not be found in {self.selectedDay}'s routines.")
         else:
             return None
             
@@ -941,149 +952,3 @@ app = QApplication([])
 window = Tracker()
 window.show()
 app.exit(app.exec())
-
-
-"""
-try:
-    action = int(input("What routine tool would you like to use?\n1. Routine adder (for adding routines or information to routines)\n2. Routine clearer (for removing a routine a whole day or infos from a routine)\n3. Routine editor (for editing various information about a routine)\n4. Routine reader (for printing todays routines)\n5. View statistics\n6. Exit\n"))
-    if action == 1:
-        adder_option = int(input("What would you like to add?\n1. A routine\n2. A time to a routine without time\n3. A duration to a routine with no duration\n4. A subduration to a routine with a duration\n"))
-        if adder_option == 1:
-                adder_option_1_day = int(input("To what day would you like to add a routine (1. Monday, 2. Tuesday, 3. Wednesday, 4. Thursday, 5. Friday, 6. Saturday, 7. Sunday): "))
-                adder_option_1_name = str(input("Please enter the name of your routine: "))
-                adder_option_1_time = input("Please enter the time (None for no specific time): ")
-                if adder_option_1_time.lower() == "none":
-                    adder_option_1_time = None
-                adder_option_1_duration = input("Please enter you duration in minutes (None for no specific duration): ")
-                if adder_option_1_duration.lower() == "none":
-                    adder_option_1_duration = None
-                if adder_option_1_duration:
-                    adder_option_1_subdurations_notlist = input("Please enter your subdurations in minutes with a comma and a space between the numbers (None for no subduration): ")
-                    if adder_option_1_subdurations_notlist.lower() != "none":
-                        adder_option_1_subdurations = list(map(int, adder_option_1_subdurations_notlist.split(',')))
-                        if int(sum(adder_option_1_subdurations)) != int(adder_option_1_duration):
-                            raise AssertionError(f"{Bcolor.FAIL}Please enter subdurations adding up to you duration. Sum is: {sum(adder_option_1_subdurations)}, but duration is: {adder_option_1_duration}{Bcolor.ENDC}")
-                    else:
-                        adder_option_1_subdurations = None
-                else:
-                    adder_option_1_duration = None
-                    adder_option_1_subdurations = None
-                print(routine.add.routine(adder_option_1_day, adder_option_1_name, adder_option_1_time, int(adder_option_1_duration), adder_option_1_subdurations_notlist))
-        elif adder_option == 2:
-            adder_option_2_day = int(input("To what day would you like to add a time (1. Monday, 2. Tuesday, 3. Wednesday, 4. Thursday, 5. Friday, 6. Saturday, 7. Sunday): "))
-            adder_option_2_name = str(input("Please enter the name of your routine: "))
-            adder_option_2_time = input("Please enter the time you would like to add: ")
-            print(routine.add.time(adder_option_2_day, adder_option_2_name, adder_option_2_time))
-
-        elif adder_option == 3:
-            adder_option_3_day = int(input("To what day would you like to add a duration (1. Monday, 2. Tuesday, 3. Wednesday, 4. Thursday, 5. Friday, 6. Saturday, 7. Sunday): "))
-            adder_option_3_name = str(input("Please enter the name of your routine: "))
-            adder_option_3_duration = int(input("Please enter the duration you would like to add in minutes: "))
-            print(routine.add.duration(adder_option_3_day, adder_option_3_name, adder_option_3_duration))
-
-        elif adder_option == 4:
-            adder_option_4_day = int(input("To what day would you like to add subdurations (1. Monday, 2. Tuesday, 3. Wednesday, 4. Thursday, 5. Friday, 6. Saturday, 7. Sunday): "))
-            adder_option_4_name = str(input("Please enter the name of your routine: "))
-            adder_option_4_subdurations_notlist = input("Please enter your subdurations in minutes with a comma and a space between the numbers: ")
-            print(routine.add.subdurations(adder_option_4_day, adder_option_4_name, adder_option_4_subdurations_notlist))
-
-        else:
-            print(f"{Bcolor.FAIL}Please only enter a number between 1 and 4!{Bcolor.ENDC}")
-    elif action == 2:
-        clearer_option = int(input("What would you like to clear?\n1. A whole day\n2. A routine\n3. A time from a routine\n4. A duration from a routine\n5. Subdurations from a routine\n"))
-        if clearer_option == 1:
-            clearer_option_1_day = int(input("What day would you like to clear (1. Monday, 2. Tuesday, 3. Wednesday, 4. Thursday, 5. Friday, 6. Saturday, 7. Sunday): "))
-            print(routine.clear.day(clearer_option_1_day))
-        elif clearer_option == 2:
-            clearer_option_2_day = int(input("From what day would you like to clear a routine (1. Monday, 2. Tuesday, 3. Wednesday, 4. Thursday, 5. Friday, 6. Saturday, 7. Sunday): "))
-            clearer_option_2_name = str(input("Please enter the name of your routine: "))
-            print(routine.clear.routine(clearer_option_2_day, clearer_option_2_name))
-        elif clearer_option == 3:
-            clearer_option_3_day = int(input("From what day would you like to clear a time (1. Monday, 2. Tuesday, 3. Wednesday, 4. Thursday, 5. Friday, 6. Saturday, 7. Sunday): "))
-            clearer_option_3_name = str(input("Please enter the name of your routine: "))
-            print(routine.clear.time(clearer_option_3_day, clearer_option_3_name))
-        elif clearer_option == 4:
-            clearer_option_4_day = int(input("From what day would you like to clear a duration (1. Monday, 2. Tuesday, 3. Wednesday, 4. Thursday, 5. Friday, 6. Saturday, 7. Sunday): "))
-            clearer_option_4_name = str(input("Please enter the name of your routine: "))
-            print(routine.clear.duration(clearer_option_4_day, clearer_option_4_name))
-        elif clearer_option == 5:
-            clearer_option_5_day = int(input("From what day would you like to clear subdurations (1. Monday, 2. Tuesday, 3. Wednesday, 4. Thursday, 5. Friday, 6. Saturday, 7. Sunday): "))
-            clearer_option_5_name = str(input("Please enter the name of your routine: "))
-            print(routine.clear.subdurations(clearer_option_5_day, clearer_option_5_name))
-
-        else:
-            print(f"{Bcolor.FAIL}Please only enter a number between 1 and 5!{Bcolor.ENDC}")
-
-    elif action == 3:
-        editor_option = int(input("What would you like to edit?\n1. The name of a routine\n2. A time from a routine\n3. A duration from a routine\n4. Subdurations from a routine\n"))
-        if editor_option == 1:
-            editor_option_1_day = int(input("From what day would you like to edit the name of a routine (1. Monday, 2. Tuesday, 3. Wednesday, 4. Thursday, 5. Friday, 6. Saturday, 7. Sunday): "))
-            editor_option_1_name = str(input("Please enter the name of your routine: "))
-            editor_option_1_new_name = str(input("Please enter the new name of your routine: "))
-            print(routine.edit.name(editor_option_1_day, editor_option_1_name, editor_option_1_new_name))
-        elif editor_option == 2:
-            editor_option_2_day = int(input("From what day would you like to edit a time (1. Monday, 2. Tuesday, 3. Wednesday, 4. Thursday, 5. Friday, 6. Saturday, 7. Sunday): "))
-            editor_option_2_name = str(input("Please enter the name of your routine: "))
-            editor_option_2_time = input("Please enter the new time you would like to change it to: ")
-            print(routine.edit.time(editor_option_2_day, editor_option_2_name, editor_option_2_time))
-        elif editor_option == 3:
-            editor_option_3_day = int(input("From what day would you like to edit a duration (1. Monday, 2. Tuesday, 3. Wednesday, 4. Thursday, 5. Friday, 6. Saturday, 7. Sunday): "))
-            editor_option_3_name = str(input("Please enter the name of your routine: "))
-            editor_option_3_duration = input("Please enter the new duration you would like to change it to in minutes: ")
-            print(routine.edit.duration(editor_option_3_day, editor_option_3_name, editor_option_3_duration))
-        elif editor_option == 4:
-            print(f"{Bcolor.FAIL}NOTE: All previously added subdurations will be deleted if you add new subdurations!{Bcolor.ENDC}")
-            editor_option_4_day = int(input("From what day would you like to edit subdurations (1. Monday, 2. Tuesday, 3. Wednesday, 4. Thursday, 5. Friday, 6. Saturday, 7. Sunday): "))
-            editor_option_4_name = str(input("Please enter the name of your routine: "))
-            editor_option_4_subdurations_notlist = input("Please enter your new subdurations in minutes with a comma and a space between the numbers: ")
-            print(routine.edit.subdurations(editor_option_4_day, editor_option_4_name, list(map(int, editor_option_4_subdurations_notlist.split(',')))))
-        else:
-            print(f"{Bcolor.FAIL}Please only enter a number between 1 and 4!{Bcolor.ENDC}")
-
-    elif action == 4:
-        option_4 = input("What would you like to view?\n1. Today's routine\n2. A specific day's routine\n3. The completion status of today's routines\n")
-        if option_4 == "1":
-            if routine.read.routine(current_day) != "No routine today!":
-                play_choice = input("\n\nWould you like to play your routine? (y/n): ")
-                if play_choice.lower() == "y":
-                    print(f"{Bcolor.OKGREEN}Starting your routine!{Bcolor.ENDC}")
-                    routine.play.play_routine()
-                elif play_choice.lower() == "n":
-                    print(f"{Bcolor.WARNING}You chose not to play your routine. Exiting the program.{Bcolor.ENDC}")
-            else:
-                print(f"{Bcolor.WARNING}You have no routine today. Exiting the program.{Bcolor.ENDC}")
-        elif option_4 == "2":
-            specific_day = int(input("Please enter the day you would like to view (1. Monday, 2. Tuesday, 3. Wednesday, 4. Thursday, 5. Friday, 6. Saturday, 7. Sunday): "))
-            if routine.read.routine(specific_day) != "No routine today!":
-                play_choice = input("\n\nWould you like to play your routine? (y/n): ")
-                if play_choice.lower() == "y":
-                    print(f"{Bcolor.OKGREEN}Starting your routine!{Bcolor.ENDC}")
-                    routine.play.play_routine()
-                elif play_choice.lower() == "n":
-                    print(f"{Bcolor.WARNING}You chose not to play your routine. Exiting the program.{Bcolor.ENDC}")
-            else:
-                print(f"{Bcolor.WARNING}You have no routine for {_normalize_day(specific_day)}. Exiting the program.{Bcolor.ENDC}")
-        elif option_4 == "3":
-            routine.read.completion_status()
-    elif action == 5:
-        with open(statistics_folder / "statistics.json", "r+", encoding="utf-8") as file:
-            data = json.load(file)
-            stats = data["statistics"][0]
-            for key, value in stats.items():
-                print(f"{key} = {value}")
-    elif action == 6:
-        print(f"{Bcolor.FAIL}Exiting the programm...{Bcolor.ENDC}")
-        exit()
-
-    else:
-        print(f"{Bcolor.FAIL}Please only enter a number between 1 and 6!{Bcolor.ENDC}")
-
-            
-except ValueError as e:
-    print(f"{Bcolor.FAIL}Please only enter valid formats! {e}{Bcolor.ENDC}")
-except TypeError as e:
-    print(f"{Bcolor.FAIL}Please make sure you followed the instructions for the format! The following error occured: {e}{Bcolor.ENDC}")
-except Exception as e:
-    print(f"{Bcolor.FAIL}Ending script with error: {e}{Bcolor.ENDC}")
-
-"""

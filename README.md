@@ -10,9 +10,10 @@ A simple Routine tracker for myself to make my future journey a bit easier
 - Statistics about completions and streak
 - A simple streak system
 - An intuitive GUI
+- An automated test to test every functions functionality
+- Adding, editing and clearing of routines, times, durations and subdurations
 
 ## Technologies
-
 - Python
 - PyQt6
 - Json
@@ -33,11 +34,7 @@ Usage is and will be very intuitive for simple everyday use.
 - How to split one big file into multiple organized python files
 
 > [!NOTE]
-> This project was developed with the help of AI. AI was used for learning about Python package structure, packaging concepts and related topics, but the application code was written by me.
+> This project was developed with the help of AI. AI was used for learning about Python package structure, packaging concepts and related topics, but all application code (except the automated Test) was written by me.
 
 ## TODO
 - Add categories
-- Add a PyQt6 UI
-- Add the "Week Viewer"
-- Publish the Project
-- Make it installable via PyPI

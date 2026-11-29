@@ -4,7 +4,6 @@
 
 from PyQt6.QtWidgets import QTableWidget, QTableWidgetItem
 from datetime import datetime, timedelta
-import time
 from pathlib import Path
 import json
 class Bcolor:
@@ -202,15 +201,6 @@ class initialize:
                 json.dump(data, file, indent=4)
                 file.truncate()
 
-        DAY_FILES = {
-            "monday": "monday_routines.json",
-            "tuesday": "tuesday_routines.json",
-            "wednesday": "wednesday_routines.json",
-            "thursday": "thursday_routines.json",
-            "friday": "friday_routines.json",
-            "saturday": "saturday_routines.json",
-            "sunday": "sunday_routines.json",
-        }
         DAY_NUMBERS = {
             1: "monday",
             2: "tuesday",
@@ -245,27 +235,6 @@ class initialize:
                 json.dump(data, file, indent=4)
 
 
-        file_path = routines_folder / "monday_routines.json"
-        with file_path.open(encoding="utf-8") as file:
-            monday_routines = json.load(file)
-        file_path = routines_folder / "tuesday_routines.json"
-        with file_path.open(encoding="utf-8") as file:
-            tuesday_routines = json.load(file)
-        file_path = routines_folder / "wednesday_routines.json"
-        with file_path.open(encoding="utf-8") as file:
-            wednesday_routines = json.load(file)
-        file_path = routines_folder / "thursday_routines.json"
-        with file_path.open(encoding="utf-8") as file:
-            thursday_routines = json.load(file)
-        file_path = routines_folder / "friday_routines.json"
-        with file_path.open(encoding="utf-8") as file:
-            friday_routines = json.load(file)
-        file_path = routines_folder / "saturday_routines.json"
-        with file_path.open(encoding="utf-8") as file:
-            saturday_routines = json.load(file)
-        file_path = routines_folder / "sunday_routines.json"
-        with file_path.open(encoding="utf-8") as file:
-            sunday_routines = json.load(file)
 
 initialize()
 
@@ -297,7 +266,6 @@ class routine_progress:
     
     def __init__(self):
         self.today = current_day
-        current_routines = self.get_current_routines()
         self.current_date = datetime.today().strftime('%Y-%m-%d')
 
     def get_current_routines(self):
@@ -307,18 +275,26 @@ class routine_progress:
             data = json.load(file)
         return data["routines"]
 
-    def complete(self, routine_name):
-        day_name = self._normalize_day(self.today)
+    def complete(self, routine_name: str, selectedDay: str):
+        """Complete the function with the name routine_name at the selectedDay day."""
+
+        day_name = self._normalize_day(selectedDay)
         path = routines_folder / f"{day_name}_routines.json"
         with path.open(encoding="utf-8") as file:
             data = json.load(file)
 
+        i = 0
         for routine in data["routines"]:
             if routine["name"] == routine_name:
-                data[f"progress{self.current_date}"].append({f"routine_{routine_name}_completed": True})
+                completion = f"completed {routine_name}"
+                if completion in data[f"progress{self.current_date}"]:
+                    return
+                data[f"progress{self.current_date}"].append(completion)
                 break
-        else:
-            raise ValueError(f"No routine found with name: {routine_name}")
+            i += 1
+            if i >= len(data["routines"]):
+                raise ValueError(f"No routine named {routine_name} in {day_name}_routines.json.")
+        
 
         with path.open("w", encoding="utf-8") as file:
             json.dump(data, file, indent=4)
@@ -637,160 +613,6 @@ class routine_edit:
     def subdurations(self, day, name, subdurations):
         return self._edit_field(day, name, "subdurations", subdurations)
 
-class routine_reader:
-    def routine(self, day):
-        if day == 1:
-            if monday_routines["routines"]:
-                print("Today's Routine:")
-                for i in range(len(monday_routines["routines"])):
-                    print(f"{i + 1}. {monday_routines["routines"][i]["name"]}", end = " ") if monday_routines["routines"][i]["name"] is not None else None
-                    print(f"for {monday_routines["routines"][i]["duration"]} minutes", end = " ") if monday_routines["routines"][i]["duration"] is not None else None 
-                    print(f"at {monday_routines["routines"][i]["time"]}") if monday_routines["routines"][i]["time"] is not None else None
-            else:
-                print(f"{Bcolor.WARNING}NOTE: Choose option 1 to add a routine {Bcolor.ENDC}")
-                return "No routine today!"
-        elif day == 2:
-            if tuesday_routines["routines"]:
-                print("Today's Routine:")
-                for i in range(len(tuesday_routines["routines"])):
-                    print(f"{i + 1}. {tuesday_routines["routines"][i]["name"]}", end = " ") if tuesday_routines["routines"][i]["name"] is not None else None
-                    print(f"for {tuesday_routines["routines"][i]["duration"]} minutes", end = " ") if tuesday_routines["routines"][i]["duration"] is not None else None 
-                    print(f"at {tuesday_routines["routines"][i]["time"]}") if tuesday_routines["routines"][i]["time"] is not None else None
-            else:
-                print(f"{Bcolor.WARNING}NOTE: Choose option 1 to add a routine {Bcolor.ENDC}")
-                return "No routine today!"
-        elif day == 3:
-            if wednesday_routines["routines"]:
-                print("Today's Routine:")
-                for i in range(len(wednesday_routines["routines"])):
-                    print(f"{i + 1}. {wednesday_routines["routines"][i]["name"]}", end = " ") if wednesday_routines["routines"][i]["name"] is not None else None
-                    print(f"for {wednesday_routines["routines"][i]["duration"]} minutes", end = " ") if wednesday_routines["routines"][i]["duration"] is not None else None 
-                    print(f"at {wednesday_routines["routines"][i]["time"]}") if wednesday_routines["routines"][i]["time"] is not None else None
-            else:
-                print(f"{Bcolor.WARNING}NOTE: Choose option 1 to add a routine {Bcolor.ENDC}")
-                return "No routine today!"
-        elif day == 4:
-            if thursday_routines["routines"]:
-                print("Today's Routine:")
-                for i in range(len(thursday_routines["routines"])):
-                    print(f"{i + 1}. {thursday_routines["routines"][i]["name"]}", end = " ") if thursday_routines["routines"][i]["name"] is not None else None
-                    print(f"for {thursday_routines["routines"][i]["duration"]} minutes", end = " ") if thursday_routines["routines"][i]["duration"] is not None else None 
-                    print(f"at {thursday_routines["routines"][i]["time"]}") if thursday_routines["routines"][i]["time"] is not None else None
-            else:
-                print(f"{Bcolor.WARNING}NOTE: Choose option 1 to add a routine {Bcolor.ENDC}")
-                return "No routine today!"
-        elif day == 5:
-            if friday_routines["routines"]:
-                print("Today's Routine:")
-                for i in range(len(friday_routines["routines"])):
-                    print(f"{i + 1}. {friday_routines["routines"][i]["name"]}", end = " ") if friday_routines["routines"][i]["name"] is not None else None
-                    print(f"for {friday_routines["routines"][i]["duration"]} minutes", end = " ") if friday_routines["routines"][i]["duration"] is not None else None 
-                    print(f"at {friday_routines["routines"][i]["time"]}") if friday_routines["routines"][i]["time"] is not None else None
-            else:
-                print(f"{Bcolor.WARNING}NOTE: Choose option 1 to add a routine {Bcolor.ENDC}")
-                return "No routine today!"
-        elif day == 6:
-            if saturday_routines["routines"]:
-                print("Today's Routine:")
-                for i in range(len(saturday_routines["routines"])):
-                    print(f"{i + 1}. {saturday_routines["routines"][i]["name"]}", end = " ") if saturday_routines["routines"][i]["name"] is not None else None
-                    print(f"for {saturday_routines["routines"][i]["duration"]} minutes", end = " ") if saturday_routines["routines"][i]["duration"] is not None else None 
-                    print(f"at {saturday_routines["routines"][i]["time"]}") if saturday_routines["routines"][i]["time"] is not None else None
-            else:
-                print(f"{Bcolor.WARNING}NOTE: Choose option 1 to add a routine {Bcolor.ENDC}")
-                return "No routine today!"
-        else:
-            if sunday_routines["routines"]:
-                print("Today's Routine:")
-                for i in range(len(sunday_routines["routines"])):
-                    print(f"{i + 1}. {sunday_routines["routines"][i]["name"]}", end = " ") if sunday_routines["routines"][i]["name"] is not None else None
-                    print(f"for {sunday_routines["routines"][i]["duration"]} minutes", end = " ") if sunday_routines["routines"][i]["duration"] is not None else None 
-                    print(f"at {sunday_routines["routines"][i]["time"]}") if sunday_routines["routines"][i]["time"] is not None else None
-            else:
-                print(f"{Bcolor.WARNING}NOTE: Choose option 1 to add a routine {Bcolor.ENDC}")
-                return "No routine today!"
-
-    def completion_status(self):
-        day_name = routine_progress._normalize_day(current_day)
-        path = routines_folder / f"{day_name}_routines.json"
-        with path.open(encoding="utf-8") as file:
-            data = json.load(file)
-
-        progress_key = f"progress{current_date}"
-        if progress_key not in data:
-            print(f"{Bcolor.WARNING}No progress data found for {day_name} routines on {current_date}.{Bcolor.ENDC}")
-            return
-
-        print(f"Completion Status for {day_name.capitalize()} Routines on {current_date}:")
-        if not data["routines"]:
-            raise AssertionError(f"{Bcolor.FAIL}No routines found for {day_name} routines. Please add routines to track completion status!{Bcolor.ENDC}")
-            return
-        for routine in data["routines"]:
-            routine_name = routine["name"]
-            completed = any(progress.get(f"routine_{routine_name}_completed", False) for progress in data[progress_key])
-            status = "Completed" if completed else "Not Completed"
-            print(f"- {routine_name}: {status}")
-
-class routine_player:
-    def play_routine(self):
-        progress_tracker = routine_progress()
-        if current_day == 1:
-            routines = monday_routines["routines"]
-        elif current_day == 2:
-            routines = tuesday_routines["routines"]
-        elif current_day == 3:
-            routines = wednesday_routines["routines"]
-        elif current_day == 4:
-            routines = thursday_routines["routines"]
-        elif current_day == 5:
-            routines = friday_routines["routines"]
-        elif current_day == 6:
-            routines = saturday_routines["routines"]
-        else:
-            routines = sunday_routines["routines"]
-
-        for routine in routines:
-            if f"routine_{routine['name']}_completed" in [key for progress in data[f"progress{current_date}"] for key in progress]:
-                print(f"{Bcolor.WARNING}Routine '{routine['name']}' has already been completed today. Skipping.{Bcolor.ENDC}")
-                continue
-            print(f"Starting routine: {routine['name']}")
-            if routine.get("duration") not in ("None", None):
-                if routine.get("subdurations") not in ("None", None, [], ""):
-                    subdurations = routine["subdurations"]
-                    if isinstance(subdurations, str):
-                        subdurations = list(map(int, subdurations.split(',')))
-                    for i, subduration in enumerate(subdurations):
-                        print(f"Starting subduration {i + 1} of {len(subdurations)}: {subduration} minutes")
-                        start = time.time()
-                        while time.time() - start < int(subduration) * 60:
-                            print(f"Time remaining: {int(int(subduration) * 60 - (time.time() - start))} seconds", end="\r")
-                            pass
-                        print(f"{Bcolor.OKGREEN}Finished subduration {i + 1} of {len(subdurations)}: {subduration} minutes{Bcolor.ENDC}")
-                    if i == len(subdurations) - 1:
-                        print(f"{Bcolor.OKGREEN}Finished routine: {routine['name']}{Bcolor.ENDC}")
-                        progress_tracker.complete(routine["name"])
-                        next = input("Would you like to continue to the next routine? (y/n): ")
-                        if next.lower() != "y":
-                            break
-
-                else:
-                    duration = int(routine["duration"])
-                    print(f"Duration: {duration} minutes")
-                    start = time.time()
-                    while time.time() - start < duration * 60:
-                        print(f"Time remaining: {int(duration * 60 - (time.time() - start))} seconds", end="\r")
-                        pass
-                    print(f"{Bcolor.OKGREEN}Finished routine: {routine['name']}{Bcolor.ENDC}")
-                    progress_tracker.complete(routine["name"])
-                    next = input("Would you like to continue to the next routine? (y/n): ")
-                    if next.lower() != "y":
-                        break
-            else:
-                print(f"No duration specified for routine: {routine['name']}. Skipping.")
-            
-        print(f"{Bcolor.OKGREEN}All routines for today have been completed!{Bcolor.ENDC}")
-
-
 class table_display:
     DAY_FILES = {
         "monday": "monday_routines.json",
@@ -822,7 +644,7 @@ class table_display:
         day_name = cls._normalize_day(day)
         path = routines_folder / f"{day_name}_routines.json"
         with path.open(encoding="utf-8") as file:
-            return path, json.load(file)
+            return json.load(file)
         
     @staticmethod
     def _save_data(path, data):
@@ -830,7 +652,7 @@ class table_display:
             json.dump(data, file, indent=4)
 
     def display(self, day, tableObject: QTableWidget):
-        path, data = self._load_data(self._normalize_day(day))
+        data = self._load_data(self._normalize_day(day))
         
         try:
             if data["routines"]:
@@ -839,11 +661,16 @@ class table_display:
                     tableObject.setItem(i, 0, QTableWidgetItem(routine["name"]))
                     tableObject.setItem(i, 1, QTableWidgetItem(routine["time"]))
                     tableObject.setItem(i, 2, QTableWidgetItem(str(routine["duration"]) + " min"))
-                    tableObject.setItem(i, 3, QTableWidgetItem(str(routine["subdurations"])))
+                    if routine["subdurations"]:
+                        tableObject.setItem(i, 3, QTableWidgetItem(str(routine["subdurations"])))
+                    else:
+                        tableObject.setItem(i, 3, QTableWidgetItem(""))
                     if data[f"progress{str(dt)[0:10]}"] == []:
                         tableObject.setItem(i, 4, QTableWidgetItem(str("No")))
-                    else:
+                    elif f"completed {routine["name"]}" in data[f"progress{str(dt)[0:10]}"]:
                         tableObject.setItem(i, 4, QTableWidgetItem(str("Yes")))
+                    else:
+                        tableObject.setItem(i, 4, QTableWidgetItem(str("No")))
                     i += 1
             else:
                 for i in range(1, 999):
